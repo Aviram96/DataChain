@@ -17,6 +17,8 @@ import {
   type PlaybackMachine,
   type PlaybackPhase,
 } from "@/lib/playback-controller";
+import { isAbortError, settlePrefetch } from "@/lib/playback-prefetch";
+import { schedulePlaybackStartup } from "@/lib/playback-startup";
 import type { PlaybackSequence, PlaySlice } from "@/lib/playback-sequence";
 import {
   fetchRecordingPlayback,
@@ -145,7 +147,9 @@ export function ContinuousPlayback({
     ) {
       const next = sequenceRef.current.slices[state.index + 1];
       if (next) {
-        void verifySlice(next);
+        settlePrefetch(verifySlice(next), (error) => {
+          reportPrefetchFailure(next, error);
+        });
       }
     }
   }
@@ -159,6 +163,19 @@ export function ContinuousPlayback({
     machine.current = result.state;
     publish(result.state);
     runEffectRef.current(result.effect);
+  }
+
+  function reportPrefetchFailure(sliceToReport: PlaySlice, error: unknown) {
+    const denial =
+      error instanceof PlaybackVerificationError ? error.denial : null;
+    const detail =
+      denial?.detail ||
+      (error instanceof Error && error.message
+        ? error.message
+        : "Could not play this part.");
+    const failure = { detail, denial };
+    denied.current.set(sliceToReport.record.id, failure);
+    rememberBlock(sliceToReport, failure);
   }
 
   function rememberBlock(sliceToReport: PlaySlice, failure: Failure) {
@@ -374,16 +391,22 @@ export function ContinuousPlayback({
     startupTimingPending.current = true;
     setInterruptions([]);
     pendingSeek.current = null;
-    const opened = openPlayback(toMedia(sequence), sequence.startSeconds);
-    machine.current = opened.state;
-    publish(opened.state);
-    runEffectRef.current(opened.effect);
     const video = videoRef.current;
     const urlsByCid = byCid.current;
     const urlsByRecord = byRecord.current;
     const pendingLoads = inflight.current;
     const deniedSlices = denied.current;
+    const cancelStartup = schedulePlaybackStartup(() => {
+      if (local.signal.aborted) {
+        return;
+      }
+      const opened = openPlayback(toMedia(sequence), sequence.startSeconds);
+      machine.current = opened.state;
+      publish(opened.state);
+      runEffectRef.current(opened.effect);
+    });
     return () => {
+      cancelStartup();
       local.abort();
       signal?.removeEventListener("abort", onParentAbort);
       if (sessionAbort.current === local) {
@@ -681,13 +704,6 @@ function toMedia(sequence: PlaybackSequence): MediaSlice[] {
 function sameSource(video: HTMLVideoElement, url: string): boolean {
   const attr = video.getAttribute("src");
   return attr === url || video.src === url;
-}
-
-function isAbortError(error: unknown): boolean {
-  return (
-    (error instanceof DOMException && error.name === "AbortError") ||
-    (error instanceof Error && error.name === "AbortError")
-  );
 }
 
 function phaseLabel(phase: PlaybackPhase, elapsed: number): string {

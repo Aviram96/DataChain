@@ -14,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.models.video_record import VideoRecord
+from app.routers.recordings import _download_report
 from web3.exceptions import ContractCustomError
 
 from app.services.chain_anchor import (
@@ -516,15 +517,16 @@ def test_touching_ranges_have_no_missing_interval(
 @pytest.mark.parametrize(
     ("gap", "continuous"),
     [
-        (timedelta(0), True),
         (timedelta(microseconds=1), True),
-        (timedelta(microseconds=999), True),
-        (timedelta(milliseconds=1), False),
+        (timedelta(milliseconds=80), True),
+        (timedelta(milliseconds=99), True),
+        (timedelta(milliseconds=100), False),
+        (timedelta(milliseconds=150), False),
         (timedelta(seconds=1), False),
-        (timedelta(seconds=5), False),
+        (timedelta(seconds=49), False),
     ],
 )
-def test_coverage_ignores_seams_shorter_than_one_millisecond(
+def test_coverage_ignores_seams_shorter_than_one_hundred_milliseconds(
     db_session: Session,
     tmp_path: Path,
     gap: timedelta,
@@ -556,14 +558,25 @@ def test_coverage_ignores_seams_shorter_than_one_millisecond(
         first.id,
         second.id,
     ]
+    download = _download_report(
+        db_session,
+        CAMERA_ID,
+        report,
+        served=True,
+    )
     if continuous:
         assert report.overall == "verified"
         assert report.missing_intervals == ()
+        assert download.discontinuous is False
+        assert download.detail == "Every segment in this range is verified."
     else:
         assert report.overall == "missing"
         assert len(report.missing_intervals) == 1
         assert report.missing_intervals[0].started_at == first_end
         assert report.missing_intervals[0].ended_at == second_start
+        assert download.discontinuous is True
+        assert download.missing_intervals[0].started_at == first_end
+        assert "not one continuous recording" in download.detail
 
 
 def test_november_17_microsecond_seam_stays_fully_verified(
@@ -748,6 +761,100 @@ def test_multi_segment_keeps_only_verified_segments(
     assert not (tmp_path / f"{unavailable.id}.mp4").exists()
     excluded_ids = [item.video_record_id for item in report.excluded_intervals]
     assert excluded_ids == [tampered.id, unavailable.id, failed.id]
+
+
+def test_tampered_with_uncovered_interval_is_overall_tampered(
+    db_session: Session, tmp_path: Path
+) -> None:
+    start = datetime(2026, 8, 24, 19, 0, tzinfo=timezone.utc)
+    record_end = start + timedelta(seconds=60)
+    window_end = start + timedelta(seconds=120)
+    record = _add_record(db_session, start, record_end)
+
+    report = verify_recording_range(
+        db_session,
+        CAMERA_ID,
+        start,
+        window_end,
+        work_dir=tmp_path,
+        read_anchor=_reader_for(record, _anchor_for(record, segment_hash=OTHER_HASH)),
+        fetch_file=_fetch_bytes(FILE_BYTES),
+    )
+
+    assert report.segments[0].status == "tampered"
+    assert len(report.missing_intervals) == 1
+    assert report.missing_intervals[0].started_at == record_end
+    assert report.missing_intervals[0].ended_at == window_end
+    assert report.overall == "tampered"
+
+
+def test_failed_precedes_unavailable(db_session: Session, tmp_path: Path) -> None:
+    start = datetime(2026, 8, 24, 20, 0, tzinfo=timezone.utc)
+    failed = _add_record(db_session, start, start + timedelta(seconds=60))
+    unavailable = _add_record(
+        db_session,
+        start + timedelta(seconds=60),
+        start + timedelta(seconds=120),
+        cid=OTHER_CID,
+    )
+    outcomes: dict[datetime, SegmentAnchor | Exception] = {
+        _utc(failed.started_at): ChainAnchorError("rpc down"),
+        _utc(unavailable.started_at): _anchor_for(unavailable),
+    }
+
+    def read(_camera_id: UUID, started_at: datetime) -> SegmentAnchor:
+        outcome = outcomes[_utc(started_at)]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    def fetch(_cid: str, _dest: Path) -> None:
+        raise RecordingDownloadError("gateway down")
+
+    report = verify_recording_range(
+        db_session,
+        CAMERA_ID,
+        start,
+        start + timedelta(seconds=120),
+        work_dir=tmp_path,
+        read_anchor=read,
+        fetch_file=fetch,
+    )
+
+    assert [segment.status for segment in report.segments] == [
+        "failed",
+        "unavailable",
+    ]
+    assert report.missing_intervals == ()
+    assert report.overall == "failed"
+
+
+def test_unavailable_with_uncovered_interval_is_overall_unavailable(
+    db_session: Session, tmp_path: Path
+) -> None:
+    start = datetime(2026, 8, 24, 21, 0, tzinfo=timezone.utc)
+    record_end = start + timedelta(seconds=60)
+    window_end = start + timedelta(seconds=120)
+    record = _add_record(db_session, start, record_end)
+
+    def fetch(_cid: str, _dest: Path) -> None:
+        raise RecordingDownloadError("gateway down")
+
+    report = verify_recording_range(
+        db_session,
+        CAMERA_ID,
+        start,
+        window_end,
+        work_dir=tmp_path,
+        read_anchor=_reader_for(record, _anchor_for(record)),
+        fetch_file=fetch,
+    )
+
+    assert report.segments[0].status == "unavailable"
+    assert len(report.missing_intervals) == 1
+    assert report.missing_intervals[0].started_at == record_end
+    assert report.missing_intervals[0].ended_at == window_end
+    assert report.overall == "unavailable"
 
 
 def test_other_camera_records_do_not_fill_gaps(

@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { CameraRecordings } from "@/components/camera-recordings";
+import { ConfirmPanel } from "@/components/confirm-dialog";
 import { RequireAuth } from "@/components/require-auth";
 import { useToast } from "@/components/toast-provider";
 import { networkErrorMessage } from "@/lib/api";
@@ -62,6 +63,13 @@ function CameraDetailContent() {
     void load();
   }, [load]);
 
+  function closeArchive() {
+    if (archiving) {
+      return;
+    }
+    setConfirmingArchive(false);
+  }
+
   async function handleArchive() {
     setArchiving(true);
     try {
@@ -77,6 +85,13 @@ function CameraDetailContent() {
     } finally {
       setArchiving(false);
     }
+  }
+
+  function closeRestore() {
+    if (restoring) {
+      return;
+    }
+    setConfirmingRestore(false);
   }
 
   async function handleRestore() {
@@ -151,15 +166,13 @@ function CameraDetailContent() {
           </div>
           {archived ? (
             <div className="flex flex-wrap gap-3">
-              {!confirmingRestore ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmingRestore(true)}
-                  className={ui.btnSecondary}
-                >
-                  Restore
-                </button>
-              ) : null}
+              <button
+                type="button"
+                onClick={() => setConfirmingRestore(true)}
+                className={ui.btnSecondary}
+              >
+                Restore
+              </button>
             </div>
           ) : (
             <div className="flex flex-wrap gap-3">
@@ -170,75 +183,52 @@ function CameraDetailContent() {
                 <PencilIcon />
                 Edit
               </Link>
-              {!confirmingArchive ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmingArchive(true)}
-                  className={`inline-flex items-center gap-1.5 ${ui.btnGhostDanger}`}
-                >
-                  <ArchiveIcon />
-                  Archive
-                </button>
-              ) : null}
+              <button
+                type="button"
+                onClick={() => setConfirmingArchive(true)}
+                className={`inline-flex items-center gap-1.5 ${ui.btnGhostDanger}`}
+              >
+                <ArchiveIcon />
+                Archive
+              </button>
             </div>
           )}
         </div>
+        {confirmingArchive ? (
+          <ConfirmPanel
+            title="Archive camera?"
+            description={
+              <>
+                New recording for {camera.name} stops. Existing recordings stay,
+                and you can restore the camera later.
+              </>
+            }
+            confirmLabel="Archive"
+            busyLabel="Archiving…"
+            busy={archiving}
+            tone="danger"
+            onConfirm={() => void handleArchive()}
+            onCancel={closeArchive}
+          />
+        ) : null}
+        {confirmingRestore ? (
+          <ConfirmPanel
+            title="Restore camera?"
+            description={
+              <>
+                {camera.name} keeps its recordings and returns to your active
+                cameras. Recording resumes when the stream is available.
+              </>
+            }
+            confirmLabel="Restore"
+            busyLabel="Restoring…"
+            busy={restoring}
+            tone="primary"
+            onConfirm={() => void handleRestore()}
+            onCancel={closeRestore}
+          />
+        ) : null}
       </div>
-
-      {confirmingArchive ? (
-        <div className={ui.dangerPanel}>
-          <p>
-            Archive this camera? New recording stops. Existing recordings stay
-            available, and you can restore the camera later.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={archiving}
-              onClick={() => void handleArchive()}
-              className={ui.btnDanger}
-            >
-              {archiving ? "Archiving…" : "Archive"}
-            </button>
-            <button
-              type="button"
-              disabled={archiving}
-              onClick={() => setConfirmingArchive(false)}
-              className={ui.btnSecondary}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {confirmingRestore ? (
-        <div className={ui.panel}>
-          <p className="text-sm text-landing-ink">
-            Restore this camera to your active list? It keeps the same
-            recordings. Recording will start automatically when the stream is
-            available.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={restoring}
-              onClick={() => void handleRestore()}
-              className={ui.btnPrimary}
-            >
-              {restoring ? "Restoring…" : "Restore"}
-            </button>
-            <button
-              type="button"
-              disabled={restoring}
-              onClick={() => setConfirmingRestore(false)}
-              className={ui.btnSecondary}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : null}
 
       <CameraRecordings cameraId={camera.id} />
     </div>

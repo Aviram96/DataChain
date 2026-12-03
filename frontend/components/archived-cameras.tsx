@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { networkErrorMessage } from "@/lib/api";
 import {
@@ -15,6 +15,7 @@ import { restoreFailureMessage } from "@/lib/camera-archive";
 import { submitPermanentDelete } from "@/lib/permanent-delete";
 import { ui } from "@/lib/ui";
 
+import { ConfirmPanel } from "./confirm-dialog";
 import { useToast } from "./toast-provider";
 
 const PAGE_SIZE = 10;
@@ -124,7 +125,7 @@ export function ArchivedCameras() {
       ) : cameras.length === 0 ? (
         <p className={ui.panelMuted}>No archived cameras.</p>
       ) : (
-        <div className="grid items-stretch gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 [align-items:start] sm:grid-cols-2">
           {cameras.map((camera) => (
             <ArchivedCameraCard
               key={camera.id}
@@ -188,6 +189,13 @@ function ArchivedCameraCard({
     ? new Date(camera.archived_at).toLocaleString()
     : "Unknown date";
 
+  function closeRestore() {
+    if (restoring) {
+      return;
+    }
+    setConfirming(false);
+  }
+
   async function handleConfirmRestore() {
     setRestoring(true);
     try {
@@ -198,7 +206,18 @@ function ArchivedCameraCard({
     }
   }
 
+  function openRestore() {
+    if (restoring || deleting || deleteLock.current) {
+      return;
+    }
+    setDeleteOpen(false);
+    setConfirming(true);
+  }
+
   function openDelete() {
+    if (restoring || deleting || deleteLock.current) {
+      return;
+    }
     setConfirming(false);
     setDeleteOpen(true);
   }
@@ -231,7 +250,7 @@ function ArchivedCameraCard({
   }
 
   return (
-    <article className={`${ui.panel} flex h-full flex-col`}>
+    <article className={`${ui.panel} flex h-fit flex-col [align-self:start]`}>
       <h2 className="break-words text-lg font-semibold text-landing-ink">
         {camera.name}
       </h2>
@@ -250,47 +269,18 @@ function ArchivedCameraCard({
         </div>
       </dl>
 
-      <div className="mt-4 flex flex-1 flex-col justify-end gap-3">
-        {confirming ? (
-          <div className={ui.panel}>
-            <p className="text-sm text-landing-ink">
-              Restore <span className="font-semibold">{camera.name}</span>? It
-              returns to your active cameras with the same recordings. Recording
-              will start automatically when the stream is available.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={restoring}
-                onClick={() => void handleConfirmRestore()}
-                className={ui.btnPrimary}
-              >
-                {restoring ? "Restoring…" : "Restore"}
-              </button>
-              <button
-                type="button"
-                disabled={restoring}
-                onClick={() => setConfirming(false)}
-                className={ui.btnSecondary}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : null}
+      <div className="mt-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <Link href={`/cameras/${camera.id}`} className={ui.link}>
             View recordings
           </Link>
-          {!confirming ? (
-            <button
-              type="button"
-              onClick={() => setConfirming(true)}
-              className="text-sm font-medium text-landing-ink/80 transition hover:text-landing-ink"
-            >
-              Restore
-            </button>
-          ) : null}
+          <button
+            type="button"
+            onClick={openRestore}
+            className="text-sm font-medium text-landing-ink/80 transition hover:text-landing-ink"
+          >
+            Restore
+          </button>
           <button
             type="button"
             onClick={openDelete}
@@ -301,80 +291,38 @@ function ArchivedCameraCard({
           </button>
         </div>
       </div>
+      {confirming ? (
+        <ConfirmPanel
+          title="Restore camera?"
+          description={
+            <>
+              {camera.name} keeps its recordings and returns to your active
+              cameras. Recording resumes when the stream is available.
+            </>
+          }
+          confirmLabel="Restore"
+          busyLabel="Restoring…"
+          busy={restoring}
+          tone="primary"
+          onConfirm={() => void handleConfirmRestore()}
+          onCancel={closeRestore}
+        />
+      ) : null}
       {deleteOpen ? (
-        <PermanentDeleteDialog
-          cameraName={camera.name}
-          deleting={deleting || deleteLock.current}
-          onCancel={closeDelete}
+        <ConfirmPanel
+          title="Delete permanently?"
+          description={
+            <>{camera.name} will be removed. This cannot be undone.</>
+          }
+          confirmLabel="Delete"
+          busyLabel="Deleting…"
+          busy={deleting || deleteLock.current}
+          tone="danger"
           onConfirm={() => void handleConfirmDelete()}
+          onCancel={closeDelete}
         />
       ) : null}
     </article>
-  );
-}
-
-function PermanentDeleteDialog({
-  cameraName,
-  deleting,
-  onCancel,
-  onConfirm,
-}: {
-  cameraName: string;
-  deleting: boolean;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const titleId = useId();
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        onCancel();
-      }
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onCancel]);
-
-  return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto bg-landing-ink/40 p-4"
-      onClick={onCancel}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onClick={(event) => event.stopPropagation()}
-        className={`${ui.panel} relative z-10 max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto`}
-      >
-        <h2 id={titleId} className="text-lg font-semibold text-landing-ink">
-          Delete permanently
-        </h2>
-        <p className={`mt-3 ${ui.dangerPanel}`}>
-          Delete <span className="font-semibold">{cameraName}</span>{" "}
-          permanently? This cannot be undone.
-        </p>
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={onCancel}
-            className={ui.btnSecondary}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={onConfirm}
-            className={ui.btnDanger}
-          >
-            {deleting ? "Deleting…" : "Delete"}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }
 
