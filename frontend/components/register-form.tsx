@@ -8,7 +8,6 @@ import { networkErrorMessage } from "@/lib/api";
 import { AuthApiError, login, register } from "@/lib/auth-api";
 import { setAccessToken } from "@/lib/auth-token";
 import {
-  PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   PASSWORD_REQUIREMENTS_HINT,
   passwordRequirementsError,
@@ -85,7 +84,6 @@ export function RegisterForm() {
           autoComplete="new-password"
           required
           minLength={PASSWORD_MIN_LENGTH}
-          maxLength={PASSWORD_MAX_LENGTH}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           aria-describedby="password-requirements"

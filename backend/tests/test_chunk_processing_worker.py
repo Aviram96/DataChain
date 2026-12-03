@@ -292,3 +292,27 @@ def test_worker_does_not_retry_a_permanent_timeline_failure(tmp_path: Path) -> N
     )
     assert restarted.process_all_blocking() == 0
     assert calls["n"] == 1
+
+
+def test_worker_retries_a_recoverable_failure_without_a_marker(tmp_path: Path) -> None:
+    chunk = tmp_path / "chunk_000.mp4"
+    chunk.write_bytes(b"data")
+    calls = {"n": 0}
+
+    def processor(_path: Path) -> bool:
+        calls["n"] += 1
+        return False
+
+    worker = ChunkProcessingWorker(
+        ChunkProcessingWorkerConfig(
+            temp_dir=tmp_path,
+            stable_delay_seconds=0,
+            processor=processor,
+        ),
+    )
+    assert worker.process_all_blocking() == 0
+    assert chunk.exists()
+    assert not (tmp_path / "chunk_000.mp4.invalid").exists()
+    assert worker.process_all_blocking() == 0
+    assert calls["n"] == 2
+    assert chunk.exists()

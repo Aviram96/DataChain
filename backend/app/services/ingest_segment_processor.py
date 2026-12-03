@@ -52,10 +52,11 @@ from app.services.video_chunker import DEFAULT_CHUNK_DURATION_SECONDS
 
 logger = logging.getLogger(__name__)
 
-# A container start at or below this is already at media time zero for playback.
-# The observed stall comes from a start several seconds later, so this does not
-# remux a file whose first sample is only a timebase tick past zero.
-_START_ALREADY_ZERO_SECONDS = 0.001
+# A container start within this tolerance is close enough to media time zero.
+# Stream-copy remuxing leaves the first presentation timestamp about one frame
+# later (0.080s at 25 fps). That residual is accepted. A multi-second start is
+# still remuxed, and a copy that remains several seconds in is rejected.
+_NORMALIZATION_START_TOLERANCE_SECONDS = 0.100
 # Timebase rounding can move a copied duration by a millisecond or two.
 # Fifty milliseconds still rejects a remux that drops or adds the leading gap.
 _DURATION_TOLERANCE_SECONDS = 0.05
@@ -656,11 +657,11 @@ def normalize_segment_media(
 ) -> Path:
     """Return the file to publish. The source is never modified.
 
-    A segment that already starts at media time zero is returned as-is.
+    A segment whose start is within the shared tolerance is returned as-is.
     Otherwise a sibling copy is written under ``.segment-normalized``.
     The caller deletes that copy. A failed copy is deleted here.
     """
-    if file_start_time <= _START_ALREADY_ZERO_SECONDS:
+    if file_start_time <= _NORMALIZATION_START_TOLERANCE_SECONDS:
         return source
 
     destination = source.parent / _NORMALIZED_DIRNAME / source.name
@@ -717,9 +718,10 @@ def _require_playable_copy(
         raise SegmentNormalizationError(
             f"Could not probe normalized {destination.name}"
         ) from exc
-    if start_time > _START_ALREADY_ZERO_SECONDS:
+    if start_time > _NORMALIZATION_START_TOLERANCE_SECONDS:
         raise SegmentNormalizationError(
-            f"Normalized start time is {start_time:.6f}, not zero"
+            "Normalized start time is "
+            f"{start_time:.6f}, above {_NORMALIZATION_START_TOLERANCE_SECONDS:.3f}"
         )
     if abs(duration - file_duration) > _DURATION_TOLERANCE_SECONDS:
         raise SegmentNormalizationError(

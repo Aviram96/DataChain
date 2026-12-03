@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { ConfirmPanel } from "@/components/confirm-dialog";
 import {
   ingestFailedMessage,
   type CameraPublic,
@@ -20,6 +21,13 @@ export function CameraCard({ camera, onArchive }: CameraCardProps) {
   const [confirming, setConfirming] = useState(false);
   const [archiving, setArchiving] = useState(false);
 
+  function closeArchive() {
+    if (archiving) {
+      return;
+    }
+    setConfirming(false);
+  }
+
   async function handleConfirmArchive() {
     setArchiving(true);
     try {
@@ -33,7 +41,7 @@ export function CameraCard({ camera, onArchive }: CameraCardProps) {
   const ingestFailed = ingestFailedMessage(camera);
 
   return (
-    <article className={`${ui.panel} flex h-full flex-col`}>
+    <article className={`${ui.panel} flex h-fit flex-col [align-self:start]`}>
       <h2 className="break-words text-lg font-semibold text-landing-ink">
         <Link
           href={`/cameras/${camera.id}`}
@@ -67,37 +75,7 @@ export function CameraCard({ camera, onArchive }: CameraCardProps) {
         ) : null}
       </dl>
 
-      <div className="mt-4 flex flex-1 flex-col justify-end gap-3">
-        {confirming ? (
-          <div className={ui.dangerPanel}>
-            <p>
-              Archive{" "}
-              <span className="font-semibold text-landing-ink">
-                {camera.name}
-              </span>
-              ? New recording stops. Existing recordings stay on this camera,
-              and you can restore it later.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={archiving}
-                onClick={() => void handleConfirmArchive()}
-                className={ui.btnDanger}
-              >
-                {archiving ? "Archiving…" : "Archive"}
-              </button>
-              <button
-                type="button"
-                disabled={archiving}
-                onClick={() => setConfirming(false)}
-                className={ui.btnSecondary}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : null}
+      <div className="mt-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <Link href={`/cameras/${camera.id}`} className={ui.link}>
             Open
@@ -108,18 +86,33 @@ export function CameraCard({ camera, onArchive }: CameraCardProps) {
           >
             Edit
           </Link>
-          {!confirming ? (
-            <button
-              type="button"
-              onClick={() => setConfirming(true)}
-              className={`inline-flex items-center gap-1.5 ${ui.btnGhostDanger}`}
-            >
-              <ArchiveIcon />
-              Archive
-            </button>
-          ) : null}
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className={`inline-flex items-center gap-1.5 ${ui.btnGhostDanger}`}
+          >
+            <ArchiveIcon />
+            Archive
+          </button>
         </div>
       </div>
+      {confirming ? (
+        <ConfirmPanel
+          title="Archive camera?"
+          description={
+            <>
+              New recording for {camera.name} stops. Existing recordings stay,
+              and you can restore the camera later.
+            </>
+          }
+          confirmLabel="Archive"
+          busyLabel="Archiving…"
+          busy={archiving}
+          tone="danger"
+          onConfirm={() => void handleConfirmArchive()}
+          onCancel={closeArchive}
+        />
+      ) : null}
     </article>
   );
 }

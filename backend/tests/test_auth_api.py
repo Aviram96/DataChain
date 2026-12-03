@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.deps import get_db
 from app.main import app
+from app.models.user import User
 
 import app.models as _models  # noqa: F401
 
@@ -154,13 +155,31 @@ def test_register_strips_email_without_changing_password(client: TestClient) -> 
     assert response.json()["email"] == "kept@example.com"
 
 
-def test_register_password_too_long(client: TestClient) -> None:
+def test_register_password_exactly_64_creates_user(
+    client: TestClient, db_session: Session
+) -> None:
+    email = "exactly-64@example.com"
+    password = "a" * 64
     response = client.post(
         "/auth/register",
-        json={"email": "long-pw@example.com", "password": "x" * 65},
+        json={"email": email, "password": password},
+    )
+    assert response.status_code == 201
+    stored = db_session.scalar(select(User).where(User.email == email))
+    assert stored is not None
+    assert stored.password_hash != password
+    assert stored.password_hash.startswith("$2")
+
+
+def test_register_password_too_long(client: TestClient, db_session: Session) -> None:
+    email = "long-pw@example.com"
+    response = client.post(
+        "/auth/register",
+        json={"email": email, "password": "x" * 65},
     )
     assert response.status_code == 422
     assert "at most 64" in response.text
+    assert db_session.scalar(select(func.count()).select_from(User)) == 0
 
 
 def test_login_success(client: TestClient) -> None:

@@ -273,7 +273,7 @@ function CamerasGrid({
   onArchive: (id: string) => Promise<void>;
 }) {
   return (
-    <div className="grid items-stretch gap-4 sm:grid-cols-2">
+    <div className="grid gap-4 [align-items:start] sm:grid-cols-2">
       {cameras.map((camera) => (
         <CameraCard
           key={camera.id}

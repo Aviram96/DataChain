@@ -62,9 +62,10 @@ _FAILED_HASH = (
     "Verification could not be completed because the file hash could not be calculated."
 )
 _MISSING_COVERAGE = "No recording covers this part of the requested range."
-# Timestamp seams below this are treated as continuous. A real hole of
-# 1 millisecond or longer is still reported as uncovered.
-_MIN_UNCOVERED_GAP = timedelta(milliseconds=1)
+# Seams below this are treated as continuous. Ingest already allows the
+# container duration and the CSV cut to disagree by up to 100 ms. A hole of
+# 100 ms or longer is still reported as uncovered.
+_MIN_UNCOVERED_GAP = timedelta(milliseconds=100)
 
 _WORST_FIRST: tuple[VerifyStatus, ...] = (
     "tampered",
@@ -439,7 +440,7 @@ def _uncovered_intervals(
 
 
 def _is_uncovered_gap(left: datetime, right: datetime) -> bool:
-    """True when ``right`` starts at least 1 millisecond after ``left``."""
+    """True when ``right`` starts at least 100 ms after ``left``."""
     return right - left >= _MIN_UNCOVERED_GAP
 
 
