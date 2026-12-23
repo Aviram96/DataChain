@@ -1,21 +1,27 @@
-# Datachain contracts (Hardhat 3)
+# Datachain contracts
 
-Solidity sources and Hardhat tooling for on-chain anchoring (`ROADMAP.md`).
+Hardhat project for the Datachain Solidity contract. The contract stores one-minute segment anchors so the backend can verify recordings later.
 
-`Datachain.sol` records one-minute segment metadata (camera id, start/end, IPFS CID, SHA-256) so it can be read back later. The deployer address is the only writer.
+`Datachain.sol` records camera id, start and end times, IPFS CID, and SHA-256 segment hash. The deployer is the owner and the only writer.
+
+The backend writes with Web3.py `anchorSegment` and reads with `getSegment`. The frontend does not call this contract.
+
+See the root [`README.md`](../README.md) for full local startup.
 
 ## Stack
 
-- **Hardhat 3** with **`@nomicfoundation/hardhat-toolbox-viem`** (Viem + **Node.js `node:test`** for TypeScript tests).
-- **`"type": "module"`** in `package.json` — Hardhat 3 expects an **ESM** Node project.
+- Solidity **0.8.28** in [`hardhat.config.ts`](hardhat.config.ts). The contract pragma is `^0.8.24`.
+- **Hardhat 3** with `@nomicfoundation/hardhat-toolbox-viem`
+- TypeScript tests using Viem and Node.js `node:test`
+- `"type": "module"` in [`package.json`](package.json)
 
 ## Prerequisites
 
-- **Node.js 22+** (Hardhat 3 baseline).
+- **Node.js 22+** and npm. Hardhat 3 requires Node.js 22+. This is also the recommended Node.js version for the overall project.
 
 ## Commands
 
-From this directory:
+From `contracts/`:
 
 ```bash
 npm install
@@ -23,21 +29,25 @@ npm run compile
 npm test
 ```
 
-Equivalent: `npx hardhat compile`, `npx hardhat test`.
+Equivalent: `npx hardhat compile` and `npx hardhat test`.
 
-## Deploy to Polygon Amoy (Slice D / CP-D.P4)
+CI runs compile and test.
 
-**Testnet only** (chain id **80002**). Do not use a mainnet key. Fund the deployer with Amoy POL from a faucet.
+## Deploy to Polygon Amoy
 
-1. Copy `.env.example` to `.env` (gitignored) and set `AMOY_PRIVATE_KEY`. Optionally set `AMOY_RPC_URL` to a provider if the public RPC is slow.
-2. Load those variables in your shell, or use Hardhat’s encrypted keystore (`AMOY_RPC_URL`, `AMOY_PRIVATE_KEY` as config variables).
-3. From `contracts/`:
+Use **testnet only** (chain id **80002**). Do not use a mainnet key. Fund the deployer with Amoy POL from a faucet.
+
+1. Copy [`.env.example`](.env.example) to `.env` and set `AMOY_PRIVATE_KEY`. Optionally set `AMOY_RPC_URL` if the public RPC is slow.
+2. Load those variables in your shell, or use Hardhat configuration variables.
+3. Deploy:
 
 ```bash
 npm run deploy:amoy
 ```
 
-The script refuses any network other than `polygonAmoy` or `localhost`. On Amoy it checks chain id **80002**, prints the contract address, and prints an [Amoy Polygonscan](https://amoy.polygonscan.com/) link. Save the address for the backend (`DATACHAIN_CONTRACT_ADDRESS`). This repo does not send a deploy transaction until you run that command.
+The script refuses any network other than `polygonAmoy` or `localhost`. On Amoy it checks chain id **80002**, prints the contract address, and prints an [Amoy Polygonscan](https://amoy.polygonscan.com/) link.
+
+Copy the address into `backend/.env` as `DATACHAIN_CONTRACT_ADDRESS`. Set `DATACHAIN_PRIVATE_KEY` to the same owner key. This repository does not deploy until you run the command.
 
 PowerShell example:
 
@@ -47,11 +57,11 @@ $env:AMOY_PRIVATE_KEY = "0xYOUR_TESTNET_KEY"
 npm run deploy:amoy
 ```
 
-## Local Hardhat node (zero-cost proof of concept)
+Never commit a real private key.
 
-Hardhat 3 already defines a `localhost` network at `http://127.0.0.1:8545` (chain id **31337**). No Amoy RPC or test POL is used.
+## Local Hardhat node
 
-From `contracts/`, in one terminal:
+Hardhat defines a `localhost` network at `http://127.0.0.1:8545` (chain id **31337**).
 
 ```bash
 npx hardhat node
@@ -63,24 +73,30 @@ In a second terminal:
 npm run deploy:local
 ```
 
-The script checks chain id **31337** and prints the contract address, deployer, and owner. The deployer is the owner. The node log is the transaction receipt; Polygonscan will not list it. Stopping the node wipes the chain.
+The script checks chain id **31337** and prints the contract address, deployer, and owner. For backend recording against this node, set `POLYGON_RPC_URL=http://127.0.0.1:8545`, `POLYGON_CHAIN_ID=31337`, the printed address, and the private key of the Hardhat account that deployed the contract. Stopping the node wipes the chain. Polygonscan will not list local transactions.
 
-## Dependency audits
+## Contract interface
 
-After installing or bumping packages, run:
-
-```bash
-npm audit fix
-```
-
-Avoid **`npm audit fix --force`** unless you accept breaking upgrades across the toolchain. Review `npm audit` output periodically.
+| Function | Access | Purpose |
+| --- | --- | --- |
+| `anchorSegment` | Owner only | Store camera id, start, end, CID, and segment hash. A second write for the same camera and start time reverts. |
+| `getSegment` | Public view | Return the stored anchor, or revert if none exists. |
+| `anchorKey` | Public pure | Derive the mapping key from camera id and start time. |
 
 ## Layout
 
 | Path | Purpose |
-| ---- | ------- |
-| `contracts/` | `.sol` sources (Hardhat default inner folder) |
-| `test/` | TypeScript tests (`node:test` + Viem) |
+| --- | --- |
+| `contracts/Datachain.sol` | Solidity source |
+| `test/Datachain.ts` | Contract tests |
 | `scripts/deploy.ts` | Polygon Amoy or local Hardhat deploy |
-| `hardhat.config.ts` | Compiler, `polygonAmoy` network (`localhost` is built in) |
-| `.env.example` | `AMOY_RPC_URL` / `AMOY_PRIVATE_KEY` placeholders |
+| `hardhat.config.ts` | Compiler and `polygonAmoy` network |
+| `.env.example` | `AMOY_RPC_URL` default and `AMOY_PRIVATE_KEY` placeholder |
+
+## Dependency audits
+
+```bash
+npm audit
+```
+
+Avoid `npm audit fix --force` unless you accept breaking toolchain upgrades.

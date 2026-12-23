@@ -1,11 +1,16 @@
 # Datachain frontend
 
-Next.js dashboard (Epic 1 scaffold): **App Router**, **TypeScript**,
-**Tailwind CSS**, **ESLint**, **Prettier**.
+Next.js dashboard for Datachain: landing page, registration, login, camera management, recording review, Watch, and Download.
+
+The browser talks only to the authenticated API. It does not read the blockchain and does not open a public IPFS gateway URL.
+
+See the root [`README.md`](../README.md) for full local startup.
 
 ## Prerequisites
 
-- **Node.js** 20+ or 22+ (LTS recommended) and **npm**
+- **Node.js 22+** and npm. This is the recommended version for the overall project and the version used in CI.
+- Next.js 15 in this package also supports Node.js 20+. Use 22+ when working across the frontend and Hardhat contracts.
+- The FastAPI backend must be running for login, cameras, playback, and download.
 
 ## Install
 
@@ -16,65 +21,85 @@ npm install
 
 ## Scripts
 
-| Command                | Purpose                   |
-| ---------------------- | ------------------------- |
-| `npm run dev`          | Dev server (Turbopack)    |
-| `npm run build`        | Production build          |
-| `npm run start`        | Run production build      |
-| `npm run lint`         | ESLint                    |
-| `npm run format`       | Prettier write            |
-| `npm run format:check` | Prettier check (CI-style) |
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Dev server (Turbopack) |
+| `npm run build` | Production build |
+| `npm run start` | Run the production build |
+| `npm run lint` | ESLint |
+| `npm run format` | Prettier write |
+| `npm run format:check` | Prettier check |
 
-Dev server defaults to
-[http://127.0.0.1:3000](http://127.0.0.1:3000).
+The dev server defaults to [http://127.0.0.1:3000](http://127.0.0.1:3000).
 
 ## Environment variables
 
-Copy `frontend/.env.example` to `frontend/.env.local` only if you need a custom API URL.
+Copy [`frontend/.env.example`](.env.example) to `frontend/.env.local` only if you need a custom API URL.
 
-By default, the dev server proxies **`/api/*`** → `http://127.0.0.1:8000/*` (see `next.config.ts`), so login/register avoid browser CORS issues.
+If `NEXT_PUBLIC_API_URL` is unset, the browser calls same-origin `/api/*`. [`next.config.ts`](next.config.ts) rewrites those requests to `http://127.0.0.1:8000`.
 
-**Watch playback (CP-E.C5):** choosing a saved time plays the contiguous stretch as one sequence. Each segment is loaded from `GET /cameras/{id}/recordings/{record_id}/playback` after the API verifies it. The next segment is verified before it is preloaded. A segment that fails verification is not played. The page does not open a public IPFS gateway URL.
+Chain and IPFS settings belong in `backend/.env`, not in the frontend.
 
-**Verification:** the camera page does not read the blockchain. Watch and Download ask the API to verify each segment. A segment that fails verification is not played. The page does not show a separate Verify button or a verification-history list.
+## Start
 
-**Download:** after Watch opens a range, **Download** in the player asks the API to verify that whole range and save an `.mp4` of the verified portions only. A range with no verified segment saves nothing. The backend needs FFmpeg on PATH.
-
-**Before using `/login` or `/register`, start the backend:**
+Start PostgreSQL, apply backend migrations, and run the API first. Then:
 
 ```bash
-# from repo root — Postgres
-docker compose up -d
-
-# backend/.env with DATABASE_URL and JWT_SECRET_KEY (see backend/.env.example)
-cd backend
-alembic upgrade head
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+cd frontend
+npm run dev
 ```
 
-Then `cd frontend && npm run dev` and open [http://127.0.0.1:3000/register](http://127.0.0.1:3000/register).
+Open [http://127.0.0.1:3000/register](http://127.0.0.1:3000/register). Recording also requires the backend supervisor:
 
-Quick API check: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health) should return `{"status":"ok"}`.
+```bash
+cd backend
+python scripts/ingest_camera.py --supervise
+```
 
 ## Routes
 
-- `/` — Marketing landing (no top toolbar): project / problem / solution + Sign up / Log in; signed-in users redirect to `/cameras`
-- `/login` — Log in (error toast on wrong password); header updates after sign-in
-- `/register` — Sign up (error toast on duplicate email)
-- Header (app pages) — Brand label **DataChain** (not a link). When signed in: **Cameras**, **Archive**, **Add camera**, and an account menu with the email and **Log out**. When signed out: Log in / Sign up
-- `/cameras` — Camera dashboard (main app surface after auth)
-- `/cameras/new`, `/cameras/[id]`, `/cameras/[id]/edit` — add, detail (recordings search, Watch, Verify, Download, verification history), edit
-- Camera **Online/Offline** badge is whether the stream can be reached, or whether an older ingest run gave up after its FFmpeg restart cap (`offline_reason` `ingest_failed`, with **since** on the card). It does not mean a recording is in progress. Automatic recording is a separate supervisor: from `backend/`, `.venv/bin/python scripts/ingest_camera.py --supervise`. While that process is running, a new or restored active camera is recorded when its stream is available, and Archive stops that recording. Restore does not need a manual start. Historical playback and download stay available after Archive.
-- `/project-status` — Internal/dev status page (not linked from landing)
+- `/` — Landing page with sign up and log in. Signed-in users are sent to `/cameras`.
+- `/login` — Log in. Wrong password shows an error toast.
+- `/register` — Create an account. Duplicate email shows an error toast.
+- `/cameras` — Active camera dashboard: name search, online/offline filter, sort, pagination, edit, and archive.
+- `/cameras/new` — Add a camera.
+- `/cameras/[id]` — Camera details, date and saved start/end times, Watch, and Download.
+- `/cameras/[id]/edit` — Edit an active camera.
+- `/cameras/archived` — Archived cameras: restore, view recordings, or permanently delete an empty archived camera.
+- `/project-status` — Internal development page. It is not linked from the landing page and does not require login.
 
-Expired or invalid JWTs clear `datachain_access_token` in localStorage and redirect to `/login` (toast on protected pages). Session is checked on app load via `GET /auth/me` and on any authenticated API call that returns 401.
+Signed-in header links: **Cameras**, **Archive**, **Add camera**, and an account menu with the email and **Log out**.
 
-**Verify auto-logout:** set `JWT_ACCESS_TOKEN_EXPIRE_MINUTES=1` in `backend/.env`, restart the API, sign in, wait past expiry, then navigate or refresh — you should land on `/login` with an expiry toast.
+Camera pages require a session. Expired or invalid JWTs clear `datachain_access_token` in `localStorage` and redirect to `/login`.
 
-## Proof (local)
+## Cameras and recordings
+
+The **Online** / **Offline** badge reports stream reachability, or an earlier ingest stop (`offline_reason` `ingest_failed`). It does not mean a recording is in progress.
+
+On the camera page, choose a date and a saved start and end time, then **Watch**. Playback loads each segment from `GET /cameras/{id}/recordings/{record_id}/playback` after the API verifies it. The next segment is verified before it is preloaded. A segment that fails verification is not played. Tampered segments show **Integrity Verification Failed**. Missing or unavailable segments, and gaps with no saved video, use a caution notice.
+
+After Watch opens a range, **Download** asks the API to verify that range and save an MP4 of the verified portions only. If no segment is verified, nothing is saved. Multi-segment download needs FFmpeg on the backend `PATH`.
+
+The camera page has no Verify button and no verification-history list. Archived cameras can still be opened for playback and download.
+
+## Tests
+
+Lint, format, and production build:
 
 ```bash
 npm run lint
 npm run format:check
 npm run build
 ```
+
+Unit tests use Node.js `node:test`. From `frontend/`:
+
+```bash
+node --experimental-strip-types --test "lib/*.test.ts" "components/*.test.ts"
+```
+
+CI currently runs lint, Prettier check, and the Next.js build. It does not run these unit tests.
+
+## Not implemented
+
+The dashboard does not include a global “My Videos” page, a live camera preview, client-side chain reads, or a manual Verify control. Integrity checks run on the server during Watch and Download.
