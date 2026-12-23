@@ -27,6 +27,14 @@ import {
   type VideoRecordPublic,
 } from "@/lib/recordings-api";
 import {
+  playbackNoticeClass,
+  playbackNoticeHeading,
+  playbackNoticeIconClass,
+  playbackNoticeTone,
+  type PlaybackNoticeStatus,
+  type PlaybackNoticeTone,
+} from "@/lib/playback-notices";
+import {
   logPlaybackTiming,
   playbackTimingForRecord,
 } from "@/lib/playback-timing";
@@ -68,6 +76,7 @@ type Interruption = {
   startedAt: string;
   endedAt: string;
   detail: string;
+  status: PlaybackNoticeStatus;
 };
 
 const SEEK_TOLERANCE_SECONDS = 0.45;
@@ -190,6 +199,7 @@ export function ContinuousPlayback({
         startedAt: sliceToReport.record.started_at,
         endedAt: sliceToReport.record.ended_at,
         detail: failure.detail,
+        status: failure.denial?.overall ?? null,
       },
     ]);
     if (failure.denial) {
@@ -669,21 +679,31 @@ export function ContinuousPlayback({
         </div>
       </div>
       {sequence.gaps.length > 0 ? (
-        <ul className="mt-3 space-y-1">
+        <ul className="mt-3 space-y-2">
           {sequence.gaps.map((gap) => (
-            <li key={`${gap.startedAt}-${gap.endedAt}`} className={ui.hint}>
-              {missingRecordingMessage(gap.startedAt, gap.endedAt)}
+            <li key={`${gap.startedAt}-${gap.endedAt}`}>
+              <PlaybackWarning
+                tone={playbackNoticeTone("gap")}
+                heading={playbackNoticeHeading("gap")}
+                message={missingRecordingMessage(gap.startedAt, gap.endedAt)}
+              />
             </li>
           ))}
         </ul>
       ) : null}
       {interruptions.length > 0 ? (
-        <ul className="mt-3 space-y-1">
+        <ul className="mt-3 space-y-2">
           {interruptions.map((interval) => (
-            <li key={interval.id} className={ui.hint}>
-              This part was not played:{" "}
-              {formatLocalWindow(interval.startedAt, interval.endedAt)}.{" "}
-              {interval.detail}
+            <li key={interval.id}>
+              <PlaybackWarning
+                tone={playbackNoticeTone(interval.status)}
+                heading={playbackNoticeHeading(interval.status)}
+                timeRange={formatLocalWindow(
+                  interval.startedAt,
+                  interval.endedAt
+                )}
+                message={`This part was not played. ${interval.detail}`}
+              />
             </li>
           ))}
         </ul>
@@ -723,6 +743,53 @@ function phaseLabel(phase: PlaybackPhase, elapsed: number): string {
     return "Ready";
   }
   return "Paused";
+}
+
+function PlaybackWarning({
+  tone,
+  heading,
+  timeRange,
+  message,
+  className,
+}: {
+  tone: PlaybackNoticeTone;
+  heading: string;
+  timeRange?: string;
+  message: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role={tone === "integrity" ? "alert" : "status"}
+      className={`${playbackNoticeClass(tone)}${className ? ` ${className}` : ""}`}
+    >
+      <WarningIcon className={playbackNoticeIconClass(tone)} />
+      <div className="min-w-0">
+        <h3 className="font-semibold leading-5">{heading}</h3>
+        {timeRange ? <p className="mt-1">{timeRange}</p> : null}
+        <p className="mt-1">{message}</p>
+      </div>
+    </div>
+  );
+}
+
+function WarningIcon({ className }: { className: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className={`${className} stroke-current`}
+      fill="none"
+    >
+      <path
+        d="M8 1.8 14.4 13.4H1.6L8 1.8z"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path d="M8 6.1v3.3" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M8 11.5h.01" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
 }
 
 function PlayerIconButton({
