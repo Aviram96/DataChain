@@ -21,14 +21,14 @@ npm install
 
 ## Scripts
 
-| Command | Purpose |
-| --- | --- |
-| `npm run dev` | Dev server (Turbopack) |
-| `npm run build` | Production build |
-| `npm run start` | Run the production build |
-| `npm run lint` | ESLint |
-| `npm run format` | Prettier write |
-| `npm run format:check` | Prettier check |
+| Command                | Purpose                  |
+| ---------------------- | ------------------------ |
+| `npm run dev`          | Dev server (Turbopack)   |
+| `npm run build`        | Production build         |
+| `npm run start`        | Run the production build |
+| `npm run lint`         | ESLint                   |
+| `npm run format`       | Prettier write           |
+| `npm run format:check` | Prettier check           |
 
 The dev server defaults to [http://127.0.0.1:3000](http://127.0.0.1:3000).
 

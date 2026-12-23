@@ -51,10 +51,7 @@ test("the player keeps the warning copy and drops the gray hint style", () => {
   assert.match(source, /playbackNoticeHeading/);
   assert.match(source, /playbackNoticeClass/);
   assert.match(source, /WarningIcon/);
-  assert.match(
-    source,
-    /Verification failed\. This part was not played\./
-  );
+  assert.match(source, /Verification failed\. This part was not played\./);
   assert.match(source, /bg-black\/70/);
   assert.doesNotMatch(source, /bottom-16/);
   assert.match(source, /missingRecordingMessage/);
